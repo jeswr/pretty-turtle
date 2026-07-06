@@ -136,6 +136,8 @@ export class TTLWriter {
 
   private explicitBnodes = new Set<string>();
 
+  private emptyGraphs = new Set<string>();
+
   private currentGraph: RDF.Term = DF.defaultGraph();
 
   private baseIRI: BaseIRI | null = null;
@@ -182,6 +184,17 @@ export class TTLWriter {
 
       if (graphs.length === 1 && !graphs[0].equals(DF.defaultGraph())) {
         throw new Error(`Expected all triples to be in the default graph, instead triples were in ${graphs[0].value}`);
+      }
+    } else {
+      // The N3.js parser emits a degenerate marker quad, with no subject, predicate
+      // or object, to indicate that an empty formula such as `{}` exists.
+      // Remove these markers from the store and record their graph terms so that
+      // they can still be written as empty graph terms.
+      for (const quad of store.getQuads(null, null, null, null)) {
+        if ((quad.predicate as RDF.Term).termType === 'DefaultGraph') {
+          store.removeQuad(quad);
+          this.emptyGraphs.add(quad.graph.value);
+        }
       }
     }
 
@@ -363,6 +376,10 @@ export class TTLWriter {
       this.writer.newLine(1);
       this.writer.add('}');
       this.currentGraph = currentGraph;
+      return true;
+    }
+    if (this.isN3 && term.termType === 'BlankNode' && this.emptyGraphs.has(term.value)) {
+      this.writer.add('{}');
       return true;
     }
     return false;

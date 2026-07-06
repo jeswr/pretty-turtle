@@ -159,6 +159,40 @@ it.each(n3TestCases)('It should correctly write N3 file $file without baseIRI [o
   expect(parser.parse(string)).toBeRdfIsomorphic(quads);
 });
 
+it('Should correctly write empty formulae as subjects', async () => {
+  const parser = new Parser({ format: 'text/n3' });
+  const quads = parser.parse('{} => true .');
+
+  await expect(write(quads, { format: 'text/n3' })).resolves.toEqual(
+    '@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\n{} => true .\n',
+  );
+  await expect(write(quads, { format: 'text/n3', compact: true })).resolves.toEqual(
+    '@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .{} => true .',
+  );
+});
+
+it('Should correctly write empty formulae as objects', async () => {
+  const parser = new Parser({ format: 'text/n3' });
+  const quads = parser.parse('@prefix log: <http://www.w3.org/2000/10/swap/log#> .\n() log:onNegativeSurface { } .');
+
+  await expect(write(quads, { format: 'text/n3', prefixes: { log: 'http://www.w3.org/2000/10/swap/log#' } })).resolves.toEqual(
+    '@prefix log: <http://www.w3.org/2000/10/swap/log#> .\n@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\n() log:onNegativeSurface {} .\n',
+  );
+});
+
+it('Should correctly write empty formulae nested within formulae', async () => {
+  const parser = new Parser({ format: 'text/n3' });
+  const quads = parser.parse('@prefix : <urn:example:> . { :a :b {} } => { :c :d :e } .');
+  const string = await write(quads, { format: 'text/n3' });
+
+  // The re-parsed output should contain the same quads as the input; the
+  // degenerate marker quads that N3.js emits for empty formulae are removed
+  // on both sides since rdf-isomorphic cannot handle their null terms
+  const withoutMarkers = (quadList: N3.Quad[]) => quadList.filter((quad) => quad.predicate);
+  expect(withoutMarkers((new Parser({ format: 'text/n3' })).parse(string)))
+    .toBeRdfIsomorphic(withoutMarkers(quads));
+});
+
 it('Should throw an error on unsupported formats', async () => {
   const { quads } = await getQuads('bnodes5.ttl');
 
