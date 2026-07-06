@@ -159,6 +159,47 @@ it.each(n3TestCases)('It should correctly write N3 file $file without baseIRI [o
   expect(parser.parse(string)).toBeRdfIsomorphic(quads);
 });
 
+it('Should keep explicit labels for blank nodes shared between quoted triples', async () => {
+  // _:x is quoted in two places; anonymizing it would break the co-reference
+  const x = DataFactory.blankNode('x');
+  const string = await write([
+    DataFactory.quad(
+      DataFactory.namedNode('http://example.com/ns#s'),
+      DataFactory.namedNode('http://example.com/ns#p'),
+      DataFactory.quad(x, DataFactory.namedNode('http://example.com/ns#q'), DataFactory.namedNode('http://example.com/ns#A')),
+    ),
+    DataFactory.quad(
+      DataFactory.namedNode('http://example.com/ns#t'),
+      DataFactory.namedNode('http://example.com/ns#r'),
+      DataFactory.quad(x, DataFactory.namedNode('http://example.com/ns#q'), DataFactory.namedNode('http://example.com/ns#B')),
+    ),
+  ], { prefixes: { '': 'http://example.com/ns#' } });
+
+  expect(string).toEqual('@prefix : <http://example.com/ns#> .\n\n:s :p <<_:x :q :A>> .\n\n:t :r <<_:x :q :B>> .\n');
+});
+
+it('Should keep explicit labels for annotated blank nodes that are also quoted', async () => {
+  // _:z occurs as an annotated object and inside a quoted triple; both
+  // occurrences must keep the same label
+  const z = DataFactory.blankNode('z');
+  const base = DataFactory.quad(
+    DataFactory.namedNode('http://example.com/ns#s'),
+    DataFactory.namedNode('http://example.com/ns#p'),
+    z,
+  );
+  const string = await write([
+    base,
+    DataFactory.quad(base, DataFactory.namedNode('http://example.com/ns#ps'), DataFactory.namedNode('http://example.com/ns#os')),
+    DataFactory.quad(
+      DataFactory.namedNode('http://example.com/ns#x'),
+      DataFactory.namedNode('http://example.com/ns#q'),
+      DataFactory.quad(DataFactory.namedNode('http://example.com/ns#s'), DataFactory.namedNode('http://example.com/ns#pp'), z),
+    ),
+  ], { prefixes: { '': 'http://example.com/ns#' } });
+
+  expect(string).toEqual('@prefix : <http://example.com/ns#> .\n\n:s :p _:z {| :ps :os |} .\n\n:x :q <<:s :pp _:z>> .\n');
+});
+
 it('Should throw an error on unsupported formats', async () => {
   const { quads } = await getQuads('bnodes5.ttl');
 
