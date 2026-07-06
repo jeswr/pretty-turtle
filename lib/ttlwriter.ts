@@ -187,6 +187,53 @@ export class TTLWriter {
 
     this.ordered = options?.ordered || false;
 
+    // Blank nodes inside quoted triples are written as plain terms of a `<< >>`
+    // expression, so no predicates can be expanded inside them. Any such blank
+    // node that occurs more than once, or that also occurs directly in another
+    // quad, must therefore keep an explicit label so that co-references are
+    // preserved; the remaining ones can safely be anonymized as `[]`.
+    const quotedBnodeOccurrences: { [value: string]: number } = {};
+
+    const countQuotedBnodes = (term: RDF.Term) => {
+      if (term.termType === 'BlankNode') {
+        quotedBnodeOccurrences[term.value] = (quotedBnodeOccurrences[term.value] || 0) + 1;
+      } else if (term.termType === 'Quad') {
+        countQuotedBnodes(term.subject);
+        countQuotedBnodes(term.predicate);
+        countQuotedBnodes(term.object);
+      }
+    };
+
+    for (const quad of this.store.getQuads(null, null, null, null)) {
+      // Quoted triples in the object position are always written with `<< >>`;
+      // those in the subject position are as well, unless they annotate a triple
+      // asserted in the store, in which case they are written with `{| |}` and
+      // their blank nodes are handled by the regular anonymization logic
+      if ((quad.object as RDF.Term).termType === 'Quad') {
+        countQuotedBnodes(quad.object);
+      }
+      const subject = quad.subject as RDF.Term;
+      if (subject.termType === 'Quad' && this.store.getQuads(
+        subject.subject as any,
+        subject.predicate as any,
+        subject.object as any,
+        quad.graph,
+      ).length === 0) {
+        countQuotedBnodes(subject);
+      }
+    }
+
+    for (const value of Object.keys(quotedBnodeOccurrences)) {
+      if (
+        quotedBnodeOccurrences[value] > 1
+        || this.store.getQuads(DF.blankNode(value), null, null, null).length > 0
+        || this.store.getQuads(null, DF.blankNode(value), null, null).length > 0
+        || this.store.getQuads(null, null, DF.blankNode(value), null).length > 0
+      ) {
+        this.explicitBnodes.add(value);
+      }
+    }
+
     const terms: Set<string> = new Set();
 
     function addTerm(term: RDF.Term) {
@@ -412,10 +459,19 @@ export class TTLWriter {
       if (!term.graph.equals(DF.defaultGraph())) {
         throw new Error('Default graph expected on nested quads');
       }
-      return `<<${await this.termToString(term.subject as any)} ${term.predicate.termType === 'NamedNode'
+
+      // Anonymize blank nodes that only occur once, inside this quoted triple;
+      // all other blank nodes keep their explicit label (see the constructor)
+      const anon = (quadTerm: Term) => (
+        quadTerm.termType === 'BlankNode' && !this.explicitBnodes.has(quadTerm.value)
+          ? '[]'
+          : this.termToString(quadTerm)
+      );
+
+      return `<<${await anon(term.subject as any)} ${term.predicate.termType === 'NamedNode'
           && term.predicate.value === 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type'
         ? 'a'
-        : await this.termToString(term.predicate as any)} ${await this.termToString(term.object as any)}>>`;
+        : await this.termToString(term.predicate as any)} ${await anon(term.object as any)}>>`;
     }
 
     if (term.termType === 'Literal' && !WELL_DEFINED_DATATYPES.includes(term.datatype.value)) {
