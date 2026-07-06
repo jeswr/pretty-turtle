@@ -270,12 +270,12 @@ export class TTLWriter {
     //   }
     // }
 
-    await this.writeGraph();
+    this.writeGraph();
 
     this.writer.end();
   }
 
-  private async writeGraph() {
+  private writeGraph() {
     // First write Named Node subjects
     const subjects = this.store.getSubjects(null, null, this.currentGraph);
     if (this.ordered) {
@@ -284,7 +284,7 @@ export class TTLWriter {
     }
     for (const subject of subjects) {
       if (subject.termType === 'NamedNode') {
-        await this.writeTurtleSubject(subject);
+        this.writeTurtleSubject(subject);
       }
     }
 
@@ -305,7 +305,7 @@ export class TTLWriter {
         && this.store.getQuads(null, subject, null, this.currentGraph).length === 0
         && this.store.getQuads(null, null, subject, this.currentGraph).length === 0
       ) {
-        await this.writeTurtleSubject(subject, true);
+        this.writeTurtleSubject(subject, true);
       }
     }
 
@@ -329,7 +329,7 @@ export class TTLWriter {
         )
       ) {
         this.explicitBnodes.add(subject.value);
-        await this.writeTurtleSubject(subject);
+        this.writeTurtleSubject(subject);
       }
     }
 
@@ -346,19 +346,19 @@ export class TTLWriter {
         if (subject.termType === 'BlankNode') {
           this.explicitBnodes.add(subject.value);
         }
-        await this.writeTurtleSubject(subject);
+        this.writeTurtleSubject(subject);
       }
     }
   }
 
-  private async writeNestedGraph(term:Term) {
+  private writeNestedGraph(term:Term) {
     if (this.isN3 && this.store.getQuads(null, null, null, term).length !== 0) {
       const { currentGraph } = this;
       this.currentGraph = term;
       this.writer.add('{');
       this.writer.indent();
       this.writer.newLine(1);
-      await this.writeGraph();
+      this.writeGraph();
       this.writer.deindent();
       this.writer.newLine(1);
       this.writer.add('}');
@@ -368,25 +368,25 @@ export class TTLWriter {
     return false;
   }
 
-  private async writeTurtleSubject(term: Term, anonymizeSubject = false) {
-    if (await this.writeNestedGraph(term)) {
+  private writeTurtleSubject(term: Term, anonymizeSubject = false) {
+    if (this.writeNestedGraph(term)) {
       // noop
-    } else if (this.isN3 && await this.writeList(term, true)) {
+    } else if (this.isN3 && this.writeList(term, true)) {
       // noop
     } else if (anonymizeSubject) {
       this.writer.add('[]');
     } else {
-      this.writer.add(await this.termToString(term));
+      this.writer.add(this.termToString(term));
     }
     this.writer.add(' ');
     this.writer.indent();
-    await this.writeTurtlePredicates(term);
+    this.writeTurtlePredicates(term);
     this.writer.deindent();
     this.writer.add(' .');
     this.writer.newLine(this.store.size === 0 ? 1 : 2);
   }
 
-  private async termToString(term: Term | RDF.Quad): Promise<string> {
+  private termToString(term: Term | RDF.Quad): string {
     if (term.termType === 'NamedNode') {
       if (this.isN3 && term.value === 'http://www.w3.org/2000/10/swap/log#implies') {
         return '=>';
@@ -412,20 +412,20 @@ export class TTLWriter {
       if (!term.graph.equals(DF.defaultGraph())) {
         throw new Error('Default graph expected on nested quads');
       }
-      return `<<${await this.termToString(term.subject as any)} ${term.predicate.termType === 'NamedNode'
+      return `<<${this.termToString(term.subject as any)} ${term.predicate.termType === 'NamedNode'
           && term.predicate.value === 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type'
         ? 'a'
-        : await this.termToString(term.predicate as any)} ${await this.termToString(term.object as any)}>>`;
+        : this.termToString(term.predicate as any)} ${this.termToString(term.object as any)}>>`;
     }
 
     if (term.termType === 'Literal' && !WELL_DEFINED_DATATYPES.includes(term.datatype.value)) {
-      return `"${escapeStringRDF(term.value)}"^^${await this.termToString(term.datatype)}`;
+      return `"${escapeStringRDF(term.value)}"^^${this.termToString(term.datatype)}`;
     }
 
     return termToString(term);
   }
 
-  private async writeTurtlePredicates(term: Term) {
+  private writeTurtlePredicates(term: Term) {
     const predicates = this.store.getPredicates(term, null, this.currentGraph);
 
     if (this.ordered) {
@@ -439,7 +439,7 @@ export class TTLWriter {
     );
   }
 
-  private async writeGivenTurtlePredicates(term: Term, predicates: Term[]) {
+  private writeGivenTurtlePredicates(term: Term, predicates: Term[]) {
     let semi = false;
 
     if (predicates.some(
@@ -459,7 +459,7 @@ export class TTLWriter {
       if (types.length > 0) {
         semi = true;
         this.writer.add('a ');
-        await this.writeTurtleObjects(types);
+        this.writeTurtleObjects(types);
       }
     }
 
@@ -473,7 +473,7 @@ export class TTLWriter {
         }
 
         this.writer.add(
-          await this.termToString(predicate),
+          this.termToString(predicate),
         );
         this.writer.add(' ');
 
@@ -483,7 +483,7 @@ export class TTLWriter {
           objects.sort((a, b) => compareTerms(a, b));
         }
 
-        await this.writeTurtleObjects(
+        this.writeTurtleObjects(
           objects,
           term,
           predicate,
@@ -492,7 +492,7 @@ export class TTLWriter {
     }
   }
 
-  private async writeTurtleObjects(objects: Term[], subject?: Term, predicate?: Term) {
+  private writeTurtleObjects(objects: Term[], subject?: Term, predicate?: Term) {
     const blankObjects: Term[] = [];
     const nonBlankObjects: Term[] = [];
     for (const object of objects) {
@@ -530,7 +530,7 @@ export class TTLWriter {
         }
       }
 
-      this.writer.add(await this.termToString(object));
+      this.writer.add(this.termToString(object));
       // @ts-ignore (n3.js type error?)
       lastQuad = object.termType === 'Quad';
 
@@ -538,7 +538,7 @@ export class TTLWriter {
         const quad = DF.quad(subject as any, predicate as any, object as any);
         if (this.store.getQuads(quad, null, null, this.currentGraph).length > 0) {
           this.writer.add(' {| ');
-          await this.writeTurtlePredicates(quad as any);
+          this.writeTurtlePredicates(quad as any);
           this.writer.add(' |}');
         }
       }
@@ -560,14 +560,14 @@ export class TTLWriter {
         } else {
           comma = true;
         }
-        if (await this.writeNestedGraph(blank)) {
+        if (this.writeNestedGraph(blank)) {
           // noop
-        } else if (!(await this.writeList(blank))) {
+        } else if (!(this.writeList(blank))) {
           this.writer.add('[');
           if (this.store.getQuads(blank, null, null, this.currentGraph).length > 0) {
             this.writer.indent();
             this.writer.newLine(1);
-            await this.writeTurtlePredicates(blank);
+            this.writeTurtlePredicates(blank);
             this.writer.deindent();
             this.writer.newLine(1);
           }
@@ -579,7 +579,7 @@ export class TTLWriter {
           const quad = DF.quad(subject as any, predicate as any, blank as any);
           if (this.store.getQuads(quad, null, null, this.currentGraph).length > 0) {
             this.writer.add(' {| ');
-            await this.writeTurtlePredicates(quad as any);
+            this.writeTurtlePredicates(quad as any);
             this.writer.add(' |}');
           }
         }
@@ -587,7 +587,7 @@ export class TTLWriter {
     }
   }
 
-  private async writeList(object: Term, isSubject = false) {
+  private writeList(object: Term, isSubject = false) {
     let node = object;
     const elems: Term[] = [];
     const quads: Quad[] = [];
@@ -634,7 +634,7 @@ export class TTLWriter {
       } else {
         space = true;
       }
-      await this.writeTurtleObjects([elem]);
+      this.writeTurtleObjects([elem]);
     }
     this.writer.add(')');
 
